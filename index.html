@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Fruit Ninja - Pro Slice Edition</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: #090d16;
+            color: #fff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 480px;
+            height: 100vh;
+            max-height: 850px;
+            position: relative;
+            background: radial-gradient(circle at center, #1e1b4b, #0f172a);
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+        }
+
+        @media (min-width: 481px) {
+            .container {
+                border-radius: 24px;
+                height: 90vh;
+                border: 2px solid rgba(255,255,255,0.1);
+            }
+        }
+
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 24px;
+            gap: 20px;
+            text-align: center;
+            background: rgba(15, 23, 42, 0.95);
+            z-index: 10;
+        }
+
+        .screen.hidden {
+            display: none;
+        }
+
+        h1 { font-size: 32px; color: #10b981; margin-bottom: 5px; }
+        p { color: #94a3b8; font-size: 14px; line-height: 1.5; }
+
+        .btn {
+            background: #6366f1;
+            color: white;
+            border: none;
+            padding: 14px 24px;
+            border-radius: 14px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            transition: 0.2s;
+        }
+        .btn:hover { opacity: 0.9; transform: translateY(-2px); }
+
+        .mode-card {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 16px;
+            border-radius: 14px;
+            width: 100%;
+            cursor: pointer;
+            transition: 0.2s;
+            text-align: left;
+        }
+        .mode-card:hover { border-color: #6366f1; background: rgba(99, 102, 241, 0.1); }
+        .mode-card h3 { color: #f8fafc; font-size: 18px; margin-bottom: 4px; }
+
+        canvas {
+            display: block;
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        .ui-top {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 5;
+            font-weight: bold;
+            font-size: 18px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <!-- MENYU SAHIFASI -->
+        <div id="menu-screen" class="screen">
+            <h1>🍉 Fruit Ninja</h1>
+            <p>Ekranda barmoq yoki sichqonchani surib mevalarni kesing! Bombalardan ehtiyot bo'ling va butun mevalar yerga tushishiga yo'l qo'ymang.</p>
+            
+            <div style="display: flex; flex-direction: column; gap: 12px; width: 100%;">
+                <div class="mode-card" onclick="initGame(1)">
+                    <h3>🟢 1-Rejim: Tinch</h3>
+                    <p>Bombalar umuman yo'q, faqat mevalar.</p>
+                </div>
+                <div class="mode-card" onclick="initGame(2)">
+                    <h3>🟡 2-Rejim: Odatiy</h3>
+                    <p>O'rtacha miqdorda bombalar chiqadi.</p>
+                </div>
+                <div class="mode-card" onclick="initGame(3)">
+                    <h3>🔴 3-Rejim: Hardcore</h3>
+                    <p>Ko'p bombalar va qiyin sinov!</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- NATIJA SAHIFASI -->
+        <div id="result-screen" class="screen hidden">
+            <h2>O'yin Tugadi!</h2>
+            <h1 id="final-score" style="color: #6366f1; font-size: 42px;">0 ball</h1>
+            <p id="result-desc">Ajoyib urinish!</p>
+            <button class="btn" onclick="showMenu()">Menyuga qaytish</button>
+        </div>
+
+        <!-- O'YIN INTERFEYSI -->
+        <div class="ui-top">
+            <span id="ui-lives">❤️❤️❤️</span>
+            <span id="ui-score">Ball: 0</span>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        let gameState = 'MENU';
+        let score = 0;
+        let lives = 3;
+        let gameMode = 1;
+
+        let fruits = [];
+        let fruitHalves = [];
+        let particles = [];
+        let sliceTrail = [];
+        let spawnTimer = 0;
+
+        const fruitTypes = [
+            { emoji: '🍎', color: '#ef4444' },
+            { emoji: '🍌', color: '#eab308' },
+            { emoji: '🍉', color: '#22c55e' },
+            { emoji: '🍇', color: '#a855f7' },
+            { emoji: '🍓', color: '#f43f5e' },
+            { emoji: '🍍', color: '#f97316' },
+            { emoji: '🍊', color: '#fb923c' },
+            { emoji: '🥝', color: '#84cc16' }
+        ];
+
+        function initGame(mode) {
+            gameMode = mode;
+            score = 0;
+            lives = 3;
+            fruits = [];
+            fruitHalves = [];
+            particles = [];
+            sliceTrail = [];
+            spawnTimer = 0;
+
+            document.getElementById('menu-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            updateUI();
+            gameState = 'PLAYING';
+        }
+
+        function showMenu() {
+            gameState = 'MENU';
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('menu-screen').classList.remove('hidden');
+        }
+
+        function gameOver() {
+            gameState = 'GAMEOVER';
+            document.getElementById('final-score').innerText = `${score} ball`;
+            document.getElementById('result-screen').classList.remove('hidden');
+        }
+
+        function spawnObject() {
+            let isBomb = false;
+            if (gameMode === 2 && Math.random() < 0.25) isBomb = true;
+            if (gameMode === 3 && Math.random() < 0.45) isBomb = true;
+
+            const x = Math.random() * (canvas.width - 100) + 50;
+            const y = canvas.height + 40;
+            
+            const angle = (Math.random() - 0.5) * 0.5;
+            const speed = Math.random() * 4 + 13;
+            
+            const vx = Math.sin(angle) * speed;
+            const vy = -Math.cos(angle) * speed;
+
+            let fData = fruitTypes[Math.floor(Math.random() * fruitTypes.length)];
+
+            fruits.push({
+                x: x,
+                y: y,
+                vx: vx,
+                vy: vy,
+                radius: 35,
+                isBomb: isBomb,
+                emoji: fData.emoji,
+                color: fData.color
+            });
+        }
+
+        function createSplash(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: (Math.random() - 0.5) * 8,
+                    radius: Math.random() * 4 + 2,
+                    color: color,
+                    alpha: 1
+                });
+            }
+        }
+
+        let isDrawing = false;
+
+        function addPoint(x, y) {
+            sliceTrail.push({ x: x, y: y, time: Date.now() });
+            
+            if (gameState !== 'PLAYING') return;
+
+            fruits.forEach((f, index) => {
+                let dist = Math.hypot(f.x - x, f.y - y);
+                if (dist < f.radius + 15) {
+                    if (f.isBomb) {
+                        lives = 0;
+                        gameOver();
+                    } else {
+                        score += 10;
+                        createSplash(f.x, f.y, f.color);
+
+                        // Meva ikkiga bo'linadi (chap va o'ng qismlar)
+                        fruitHalves.push({
+                            x: f.x, y: f.y,
+                            vx: -4, vy: f.vy * 0.5 - 2,
+                            rot: 0, vRot: -0.1,
+                            emoji: f.emoji, side: 'left'
+                        });
+                        fruitHalves.push({
+                            x: f.x, y: f.y,
+                            vx: 4, vy: f.vy * 0.5 - 2,
+                            rot: 0, vRot: 0.1,
+                            emoji: f.emoji, side: 'right'
+                        });
+                    }
+                    fruits.splice(index, 1);
+                    updateUI();
+                }
+            });
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            isDrawing = true;
+            sliceTrail = [];
+            const rect = canvas.getBoundingClientRect();
+            addPoint(e.clientX - rect.left, e.clientY - rect.top);
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (!isDrawing) return;
+            const rect = canvas.getBoundingClientRect();
+            addPoint(e.clientX - rect.left, e.clientY - rect.top);
+        });
+
+        window.addEventListener('pointerup', () => {
+            isDrawing = false;
+        });
+
+        function updateUI() {
+            document.getElementById('ui-score').innerText = `Ball: ${score}`;
+            document.getElementById('ui-lives').innerText = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function update() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState === 'PLAYING') {
+                spawnTimer++;
+                if (spawnTimer > 55) {
+                    spawnObject();
+                    if (gameMode === 3 && Math.random() < 0.5) spawnObject();
+                    spawnTimer = 0;
+                }
+
+                // Butun mevalarni yangilash
+                for (let i = fruits.length - 1; i >= 0; i--) {
+                    let f = fruits[i];
+                    f.x += f.vx;
+                    f.y += f.vy;
+                    f.vy += 0.35;
+
+                    ctx.font = '45px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(f.isBomb ? '💣' : f.emoji, f.x, f.y);
+
+                    if (f.y > canvas.height + 60) {
+                        if (!f.isBomb) {
+                            lives--;
+                            updateUI();
+                            if (lives <= 0) gameOver();
+                        }
+                        fruits.splice(i, 1);
+                    }
+                }
+
+                // Kesilgan meva bo'laklarini yangilash
+                for (let i = fruitHalves.length - 1; i >= 0; i--) {
+                    let h = fruitHalves[i];
+                    h.x += h.vx;
+                    h.y += h.vy;
+                    h.vy += 0.4;
+                    h.rot += h.vRot;
+
+                    ctx.save();
+                    ctx.translate(h.x, h.y);
+                    ctx.rotate(h.rot);
+                    ctx.font = '38px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(h.emoji, 0, 0);
+                    ctx.restore();
+
+                    if (h.y > canvas.height + 60) {
+                        fruitHalves.splice(i, 1);
+                    }
+                }
+
+                // Zarrachalarni yangilash
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    let p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.alpha -= 0.03;
+
+                    if (p.alpha <= 0) {
+                        particles.splice(i, 1);
+                    } else {
+                        ctx.fillStyle = p.color;
+                        ctx.globalAlpha = p.alpha;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.globalAlpha = 1.0;
+                    }
+                }
+            }
+
+            // Pichoq izi (Trail)
+            let now = Date.now();
+            sliceTrail = sliceTrail.filter(p => now - p.time < 150);
+
+            if (sliceTrail.length > 1) {
+                ctx.beginPath();
+                ctx.moveTo(sliceTrail[0].x, sliceTrail[0].y);
+                for (let i = 1; i < sliceTrail.length; i++) {
+                    ctx.lineTo(sliceTrail[i].x, sliceTrail[i].y);
+                }
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        update();
+    </script>
+</body>
+</html>
